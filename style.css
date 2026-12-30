@@ -185,6 +185,10 @@ form input,form select {display:block; padding:10px 12px; width:100%; border-rad
 #saved button {flex:none; color:var(--red); padding:6px}
 #saved .row {padding:6px 0}
 #saved .row button:first-child {flex:1; color:var(--ink); justify-content:flex-start; text-align:left}
+#saved .sync-row {flex-wrap:wrap; gap:4px 10px}
+#saved .sync-row span {width:100%; font-weight:600}
+#saved [data-register] {background:var(--tint); border-radius:8px; padding:8px 12px; font-weight:600}
+#syncHint.connected {color:var(--success)}
 #importFields .secondary {width:100%; margin-top:12px}
 .file-help {font-size:13px; margin-top:12px; padding:10px 12px; background:var(--soft); border-radius:10px}
 .file-help summary {font-weight:600}

@@ -145,9 +145,9 @@ const SheetImport = (() => {
   }
 
   // 只有使用者點擊按鈕才開啟 Google 的確認頁。僅接收該視窗本次要求的試算表。
-  function confirmGoogle(url,id,signal) {
+  function confirmGoogle(url,id,signal,options) {
     const u=new URL(url), nonce=crypto.randomUUID();
-    u.search=new URLSearchParams({action:'confirm',id,nonce});
+    u.search=new URLSearchParams({action:'confirm',id,nonce,register:'1',name:options.name,status:options.status});
     const popup=window.open(u.href,'_blank','popup,width=520,height=640');
     if(!popup) throw Error('瀏覽器擋住了確認視窗，請允許彈出式視窗或改用 ODS 匯入。');
     return new Promise((resolve,reject)=>{

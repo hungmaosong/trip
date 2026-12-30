@@ -232,9 +232,10 @@ const systemDark=matchMedia('(prefers-color-scheme: dark)');
 let api=config.api || '';
 let key=api ? read('session:'+api,'',true) : '';
 let entries=[], notices=[], manual=[], trip=null, updated=0;
-// 直接匯入與總控表分開存放。切換 GAS 不會遺失本機匯入，也不會把私人文件 ID 傳給公開的 trip API。
+// 舊版匯入與離線檔案保留在本機。相同 ID 優先採用總控表的最新資料。
 let imports=read('imports',[]), confirmation=null, editFile='';
-const imported=id=>imports.find(t=>t.id===id);
+const registered=id=>entries.some(t=>t.id===id);
+const imported=id=>!registered(id)&&imports.find(t=>t.id===id);
 const importKey=id=>'import:'+id;
 let selected=0, page='timeline', busy=false, stale=false, message='', toastTimer;
 let map=null, pins=new Map();
@@ -294,32 +295,34 @@ function endpoint(raw) {
   if (!m) throw Error('請填入以 https://script.google.com/macros/s/ 開頭、以 /exec 結尾的部署網址。');
   return m[1];
 }
-async function request(url, secret, id='') {
+async function request(url, secret, id='', registration=null) {
   if (!navigator.onLine) throw Error('目前離線，請連線後重試。');
   const u=new URL(endpoint(url));
-  u.searchParams.set('action',id?'trip':'list');
-  if (id) u.searchParams.set('id',tripId(id));
+  u.searchParams.set('action',registration?'register':id?'trip':'list');
+  if (id&&!registration) u.searchParams.set('id',tripId(id));
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),22000);
+  const timer=setTimeout(()=>controller.abort(),registration?45000:22000);
   let text;
   try {
     const options={signal:controller.signal,cache:'no-store',redirect:'follow',credentials:'omit'};
-    if (secret) {
+    if (secret||registration) {
       options.method='POST';
-      options.body=JSON.stringify({key:secret}); // fetch 以 text/plain 發送，不加自訂標頭。
+      options.body=JSON.stringify(registration?{id:tripId(id),key:secret,...registration}:{key:secret});
     }
     const response=await fetch(u,options);
     if (!response.ok) throw Error();
     text=await response.text();
   } catch {
+    if(registration) throw Error('未能確認總控表是否寫入。請檢查網路與 GAS 網址後重試，同一份表不會重複新增。');
     throw Error(controller.signal.aborted?'連線逾時，請稍後重試。':'無法連線至 GAS，請檢查網路、部署網址與存取權限。');
   } finally {clearTimeout(timer);}
   let data;
   try {data=JSON.parse(text);} catch {throw Error('GAS 未回傳 JSON。請確認使用正式 /exec 網址且部署允許存取。');}
+  if (registration && data?.code==='ACTION') throw Error('這個 GAS 版本還不能寫入總控表。請更新 Code.gs 並部署新版本，再按「匯入並同步」。');
   if (!data?.ok) throw Error(str(data?.message)||'無法讀取旅程，請檢查 Code.gs 版本。');
   if (id) {
     if (data.id!==id) throw Error('回傳的試算表 ID 不符。');
-    prepare(data); // 成功驗證前不覆蓋前一份快取。
+    if(!registration) prepare(data); // 成功驗證前不覆蓋前一份快取。
   } else {
     if (!Array.isArray(data.trips)) throw Error('讀取總控表失敗，缺少行程清單。');
     data.trips=data.trips.map(t=>({id:tripId(t.id), name:str(t.name)||'未命名旅程',status:str(t.status)}));
@@ -327,7 +330,7 @@ async function request(url, secret, id='') {
   return data;
 }
 function combined() {
-  return [...entries.filter(t=>!imported(t.id)),...manual.filter(t=>!imported(t.id)&&!entries.some(e=>e.id===t.id)),...imports];
+  return [...entries,...manual.filter(t=>!imported(t.id)&&!registered(t.id)),...imports.filter(t=>!registered(t.id))];
 }
 function menu(id) {
   const list=combined();
@@ -367,7 +370,17 @@ function loadStored() {
 }
 function storeTrip(raw,keepDay) {
   const stamp=Date.now();
-  write(cacheKey(raw.id),{data:raw,updated:stamp});
+  if(write(cacheKey(raw.id),{data:raw,updated:stamp}) && registered(raw.id)) {
+    // 已建立總控表快取後，才移除同一份舊本機副本，以免佔兩倍儲存空間。
+    if(imports.some(t=>t.id===raw.id)) {
+      imports=imports.filter(t=>t.id!==raw.id);
+      write('imports',imports);write(importKey(raw.id),null);
+    }
+    if(manual.some(t=>t.id===raw.id)) {
+      manual=manual.filter(t=>t.id!==raw.id);
+      write('manual:'+api,manual);
+    }
+  }
   useTrip(raw,stamp,keepDay);
 }
 function storeImport(raw,source,keepDay=false) {
@@ -381,7 +394,7 @@ function storeImport(raw,source,keepDay=false) {
   imports=next;
   useTrip(raw,stamp,keepDay);
 }
-async function syncImport(item,refresh) {
+async function syncImport(item,refresh,checkIndex=false) {
   const cached=read(importKey(item.id),null);
   if(cached) useTrip(cached.data,cached.updated,true);
   else {useTrip(null);menu(item.id);message='此副本已失效，請在設定重新匯入。';}
@@ -389,14 +402,16 @@ async function syncImport(item,refresh) {
   const ask=refresh && item.source!=='link';
   loading(true);
   try {
-    if(api && refresh) {
+    if(api && (refresh||checkIndex)) {
       try {
         const index=await request(api,key);
         entries=index.trips;notices=index.warnings||[];
         write('index:'+api,index);menu(item.id);
       } catch(e) {message='總控表未更新。'+e.message;}
     }
-    if(item.source==='link') {
+    if(registered(item.id)) {
+      storeTrip(await request(api,key,item.id),true);
+    } else if(item.source==='link') {
       const data=await SheetImport.fromLink(item.id,item.name);
       storeImport(data,'link',true);
       if(refresh) toast('已更新公開行程');
@@ -404,7 +419,7 @@ async function syncImport(item,refresh) {
   } catch(e) {
     stale=!!trip;message=e.message+(stale?' 已保留上次的副本。':'');
   } finally {loading(false);warnings();}
-  if(ask) openSettings(false,item);
+  if(ask&&!registered(item.id)) openSettings(false,item);
 }
 // 先顯示本機快取，背景重讀。重新整理同時檢查總控表有無新行程。
 async function sync(id='',refresh=false) {
@@ -412,7 +427,7 @@ async function sync(id='',refresh=false) {
   message='';
   stale=false;
   const local=imported(id||trip?.id||$('trips').value);
-  if(local) return syncImport(local,refresh);
+  if(local) return syncImport(local,refresh,!id);
   if (!api) {
     useTrip(samples.find(t=>t.id===(id||trip?.id))||samples[0],0,!id);
     if (refresh) toast('已重新載入範例行程');
@@ -442,7 +457,7 @@ async function sync(id='',refresh=false) {
       const last=trip?.id||$('trips').value||read('last:'+api,'');
       id=(combined().find(t=>t.id===last)||combined()[0])?.id;
       if (!id) {useTrip(null);return;}
-      if (imported(id)) {loading(false);return syncImport(imported(id),false);}
+      if (imported(id)) {loading(false);return await syncImport(imported(id),false);}
       if (trip && trip.id!==id) useTrip(null);
       menu(id);
     }
@@ -464,39 +479,60 @@ function importControls() {
   let id='';
   try {id=tripId($('sheet').value);} catch {}
   const file=$('ods').files[0];
+  const connected=!!str($('api').value);
+  $('syncHint').classList.toggle('connected',connected&&!file);
+  $('syncHint').textContent=file?'ODS 檔案只儲存在這台裝置，不會寫入總控表。':
+    connected?'貼上網址，匯入時會自動加入總控表。其他裝置連接相同的 GAS 網址即可讀取。':
+    '尚未連接總控表。請先填上方的 GAS 網址，留空只會儲存在這台裝置。';
   $('importFields').hidden=!id&&!file&&!editFile;
-  $('googleConfirm').hidden=!id||!!file;
-  $('ownerHint').hidden=!id||!!file;
+  $('statusLabel').hidden=$('importStatus').hidden=!connected||!id||!!file;
+  $('googleConfirm').hidden=$('ownerHint').hidden=!id||!!file||!connected||!!$('key').value;
+  $('importName').placeholder=connected&&!file?'留空時自動讀取試算表名稱':'行程名稱（選填）';
   $('downloadSheet').hidden=!id;
   if(id) $('downloadSheet').href=SheetImport.exportURL(id);
   else $('downloadSheet').removeAttribute('href');
-  if(!busy) $('save').textContent=file?'匯入檔案':id?'匯入行程':'儲存設定';
+  if(!busy) $('save').textContent=file?'匯入檔案':id?(connected?'匯入並同步':'只匯入本機'):'儲存設定';
 }
 function fillImport(item) {
   editFile=item.id.startsWith('file:')?item.id:'';
   $('sheet').value=editFile?'':item.id;
   $('importName').value=item.name;
+  $('importStatus').value='規劃中';
   $('ods').value='';
   $('fileHelp').open=item.source==='file';
   $('formError').hidden=true;
   importControls();
   $('sheet').scrollIntoView({block:'center'});
 }
+function localTrips() {
+  return [...imports,...manual.filter(t=>!imported(t.id))].filter(t=>!registered(t.id));
+}
+function localRows() {
+  return localTrips().map((t,i)=>{
+    const localIndex=imports.findIndex(entry=>entry.id===t.id);
+    const remove=localIndex>=0?'data-forget="'+localIndex+'"':'data-remove="'+manual.indexOf(t)+'"';
+    const add=t.id.startsWith('file:')?'':'<button type="button" data-register="'+i+'">加入總控表</button>';
+    const edit=localIndex>=0?'<button type="button" data-edit="'+localIndex+'">重新匯入</button>':'';
+    return '<div class="row sync-row"><span>'+esc(t.name)+' · 僅存本機</span>'+add+edit+
+      '<button type="button" '+remove+'>移除本機副本</button></div>';
+  }).join('');
+}
 function openSettings(focusRate=false,item=null) {
   if (busy) return;
   $('api').value=api;
   $('key').value=key;
+  $('advanced').open=!!key;
   $('sheet').value='';
   editFile='';
   $('importName').value='';
+  $('importStatus').value='規劃中';
   $('ods').value='';
   $('fileHelp').open=false;
   importControls();
   $('appearance').value=config.theme;
   $('rate').value=config.rate||'';
   $('formError').hidden=true;
-  $('saved').innerHTML=imports.map((t,i)=>'<div class="row"><button type="button" data-edit="'+i+'">'+esc(t.name)+' · '+esc(t.status)+'</button><button type="button" data-forget="'+i+'">移除匯入</button></div>').join('')+
-    manual.map((t,i)=>'<div class="row"><span>'+esc(t.name)+'</span><button type="button" data-remove="'+i+'">移除匯入</button></div>').join('');
+  $('saved').innerHTML=localRows();
   $('config').showModal();
   if(item) fillImport(item);
   if (focusRate) $('rate').focus();
@@ -515,6 +551,8 @@ function showError(error) {
 }
 async function directImport(source,id,url) {
   const file=$('ods').files[0], name=str($('importName').value);
+  const secret=$('key').value;
+  const registration={name,status:$('importStatus').value};
   if(source==='google') {
     if(!navigator.onLine) throw Error('目前離線，請改用已下載的 ODS 檔。');
     if(!url) throw Error('請填入你自己的新版 GAS 網址，再按 Google 帳號確認。也可以直接下載並選取 ODS 檔。');
@@ -524,13 +562,32 @@ async function directImport(source,id,url) {
   }
   loading(true);
   try {
+    if(url && source!=='file') {
+      const result=source==='google'
+        ? await SheetImport.confirmGoogle(url,id,confirmation.signal,registration)
+        : await request(url,secret,id,registration);
+      if(!result.index?.ok||!Array.isArray(result.index.trips)||!result.index.trips.some(t=>t.id===id)||result.id!==id) {
+        throw Error('未收到總控表的寫入確認。請更新 Code.gs 並部署新版本，再匯入一次。');
+      }
+      const {index,created,...data}=result;
+      prepare(data);
+      api=url;key=secret;entries=index.trips;notices=index.warnings||[];
+      manual=read('manual:'+api,[]);
+      write('index:'+api,index);
+      write('session:'+api,key||null,true);
+      message='';stale=false;page='timeline';
+      preferences();
+      storeTrip(data,false);
+      $('config').close();window.scrollTo(0,0);
+      toast(created?'已加入總控表 · '+data.name:'已在總控表，已更新行程');
+      return;
+    }
     let data;
-    if(source==='google') data=await SheetImport.confirmGoogle(url,id,confirmation.signal);
-    else if(source==='file') data=await SheetImport.fromFile(file,id||editFile||'file:'+crypto.randomUUID(),name);
+    if(source==='file') data=await SheetImport.fromFile(file,editFile||'file:'+crypto.randomUUID(),name);
     else data=await SheetImport.fromLink(id,name||imported(id)?.name);
     if(name) data.name=name;
     prepare(data);
-    // 手動匯入不依賴總控表是否可用。首次同時設定 GAS 時另行載入清單。
+    // 單獨的 ODS 檔案沒有可跨裝置重讀的 Google 試算表 ID。
     const changed=url&&url!==api;
     let index=null, notice='';
     if(changed) {
@@ -539,7 +596,7 @@ async function directImport(source,id,url) {
     }
     message=notice;stale=false;page='timeline';
     storeImport(data,source);
-    if(index || (changed && source==='google')) {
+    if(index) {
       api=url;key=$('key').value;
       entries=index?.trips||[];notices=index?.warnings||[];
       manual=read('manual:'+api,[]);
@@ -550,9 +607,9 @@ async function directImport(source,id,url) {
     }
     preferences();
     $('config').close();draw();window.scrollTo(0,0);
-    toast('已匯入「'+data.name+'」共 '+data.days.length+' 天');
+    toast('僅存本機 · '+data.name);
   } catch(e) {
-    if(source==='link') $('fileHelp').open=true;
+    if(source==='link'&&!url) $('fileHelp').open=true;
     throw e;
   } finally {
     confirmation=null;loading(false);
@@ -570,9 +627,7 @@ async function saveSettings(event) {
     const sheet=input||(query && query.get('action')==='trip' && query.get('id'));
     const id=sheet ? tripId(sheet) : '';
     if($('ods').files.length) return await directImport('file',id,url);
-    if(input&&!secret&&(!url||url!==api||!entries.some(t=>t.id===id)||imported(id))) {
-      return await directImport('link',id,url);
-    }
+    if(input) return await directImport('link',id,url);
     if(editFile&&!id) throw Error('請重新選取 ODS 檔案來更新此行程。');
     if (!id && api===url && secret===key) {
       preferences();$('config').close();draw();return;
@@ -794,7 +849,8 @@ function init() {
     page='timeline';window.scrollTo(0,0);sync(id);
   };
   $('settings').onclick=()=>openSettings();
-  $('api').addEventListener('input',()=>{$('key').value='';});
+  $('api').addEventListener('input',()=>{$('key').value='';importControls();});
+  $('key').oninput=importControls;
   $('refresh').onclick=()=>sync('',true);
   $('options').onsubmit=saveSettings;
   $('sheet').oninput=()=>{editFile='';$('ods').value='';$('formError').hidden=true;importControls();};
@@ -818,7 +874,7 @@ function init() {
   };
   $('prev').onclick=()=>navigate(page,selected-1);
   $('next').onclick=()=>navigate(page,selected+1);
-  document.addEventListener('click',event=>{
+  document.addEventListener('click',async event=>{
     const button=event.target.closest('button');
     if (!button || button.disabled) return;
     const d=button.dataset;
@@ -833,6 +889,17 @@ function init() {
       $('map').scrollIntoView({block:'center'});
       map.setView(marker.getLatLng(),Math.max(map.getZoom(),14),{animate:false});
       marker.openPopup();
+    } else if ('register' in d && !busy) {
+      const item=localTrips()[+d.register];
+      fillImport(item);
+      try {
+        if(!str($('api').value)) {
+          $('api').focus();
+          throw Error('請先填入上方的 GAS 網址，再按「匯入並同步」。');
+        }
+        const source=item.source==='google'&&!$('key').value?'google':'link';
+        await directImport(source,tripId(item.id),endpoint($('api').value));
+      } catch(e) {showError(e);}
     } else if ('edit' in d && !busy) {
       fillImport(imports[+d.edit]);
     } else if ('forget' in d && !busy) {

@@ -32,8 +32,31 @@ function ods(city='京都') {
   return archive('<office:document-content xmlns:table="urn:test" xmlns:office="urn:o" xmlns:text="urn:t" xmlns:xlink="urn:x">'+
     tab('1/14(三)')+tab('1/15(四)')+'</office:document-content>');
 }
+const master='master'.repeat(6);
+const table=[['狀態','試算表ID或網址','行程名稱']];
+const values=rows=>({getDisplayValues:()=>rows.map(row=>[...row])});
+let locked=false,allowWrite=true,flushes=0;
+const indexSheet={getDataRange:()=>values(table),getLastColumn:()=>3,appendRow(row) {
+  assert(locked);
+  if(!allowWrite) throw Error('no edit permission');
+  table.push(Array.from(row));
+}};
 const gas=vm.createContext({
-  PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})},
+  PropertiesService:{getScriptProperties:()=>({getProperty:key=>key==='MASTER_SHEET_ID'?master:''})},
+  ContentService:{MimeType:{JSON:'json'},createTextOutput:text=>({setMimeType:()=>JSON.parse(text)})},
+  LockService:{getScriptLock:()=>({tryLock(){assert(!locked);locked=true;return true;},releaseLock(){locked=false;}})},
+  UrlFetchApp:{fetch:href=>({getResponseCode:()=>href.includes(priv)?403:200,getHeaders:()=>({'Content-Type':'text/csv; charset=utf-8'})})},
+  SpreadsheetApp:{
+    flush(){assert(locked);flushes++;},
+    openById(id){
+      if(id===master)return {getSheets:()=>[indexSheet]};
+      const name=id===priv?'2025 私人旅行':'公開旅行';
+      return {getName:()=>name,getSheets:()=>[{
+        getName:()=>'1/14(三)',
+        getDataRange:()=>values([['行程','時間','交通','費用','日期','備註'],[id===priv?'私人晚餐':'公開晚餐','18:00','','3600','2026/1/14','預約']])
+      }]};
+    }
+  },
   Session:{getActiveUser:()=>({getEmail:()=>'owner'}),getEffectiveUser:()=>({getEmail:()=>'owner'})},
   HtmlService:{createHtmlOutput:html=>({setTitle:()=>({addMetaTag:()=>html})})}
 });
@@ -45,7 +68,7 @@ async function main() {
     const requests=[],errors=[];
     let doc=ods(),confirmedHTML='';
     const authHost='https://test-script.googleusercontent.com/confirm';
-    await ctx.route('**/*',async route=>{
+    const serve=async route=>{
       const req=route.request(),href=req.url(),url=new URL(href);
       requests.push(href);
       if(href.startsWith(home)) return route.fulfill({path:path.join(root,href.slice(home.length)||'index.html')});
@@ -59,16 +82,18 @@ async function main() {
         if(url.searchParams.get('action')==='confirm') {
           const p=Object.fromEntries(url.searchParams);
           const remote=gas.doGet({parameter:p});
-          const result={id:p.id,name:'2025 私人旅行',ok:true,days:[{title:'4/1',items:[{name:'私人晚餐'}]}]};
+          const result=gas.importConfirmedTrip(p.id,{name:p.name,status:p.status});
           const mock='<script>window.google={script:{run:{withSuccessHandler(cb){this.cb=cb;return this},withFailureHandler(){return this},importConfirmedTrip(){this.cb('+JSON.stringify(result)+')}}}}</script>';
           confirmedHTML=remote.replace('<body>','<body>'+mock);
           return route.fulfill({contentType:'text/html',body:'<iframe width="480" height="620" src="'+authHost+'"></iframe>'});
         }
-        assert.equal(url.searchParams.get('action'),'list');
-        return route.fulfill({json:{ok:true,trips:[]},headers:{'access-control-allow-origin':'*'}});
+        const e={parameter:Object.fromEntries(url.searchParams),postData:{contents:req.postData()}};
+        const json=req.method()==='POST'?gas.doPost(e):gas.doGet(e);
+        return route.fulfill({json,headers:{'access-control-allow-origin':'*'}});
       }
       return route.abort();
-    });
+    };
+    await ctx.route('**/*',serve);
     const page=await ctx.newPage();
     page.setDefaultTimeout(5000);page.on('pageerror',e=>errors.push(e.message));
     await page.goto(home);
@@ -92,28 +117,71 @@ async function main() {
     assert.match(await page.innerText('#formError'),/Google 帳號確認/);
     assert.match(await page.locator('#downloadSheet').getAttribute('href'),/export\?format=ods/);
     await page.fill('#api',api);
+    await page.click('#save');
+    await page.waitForSelector('#formError:has-text("帳號確認")');
+    assert.equal(table.length,1);
     const opened=page.waitForEvent('popup');
     await page.click('#googleConfirm');
     const popup=await opened;
     await popup.frameLocator('iframe').locator('#confirm').click();
     await page.waitForSelector('h3:has-text("私人晚餐")');
+    assert.deepEqual(table[1],['規劃中',sheet(priv).split('?')[0],'2025 私人旅行']);
     await page.reload();await page.waitForSelector('h3:has-text("私人晚餐")');
-    await page.click('#refresh');await page.waitForSelector('#config[open]');
-    assert.equal(await page.inputValue('#sheet'),priv);
-    await page.click('#config [data-close]');
+    await page.click('#settings');
+    await page.screenshot({path:path.join(root,'.test-output/register.png')});
+    await page.click('[data-register]');
+    await page.waitForSelector('h3:has-text("公開晚餐")');
+    assert.deepEqual(table[2],['規劃中',sheet(pub).split('?')[0],'京都旅行']);
+    await page.click('#settings');
+    assert.equal(await page.locator('[data-register]').count(),0);
+    await page.fill('#sheet',sheet(pub));
+    await page.fill('#importName','不覆寫');
+    await page.selectOption('#importStatus','已完成');
+    await page.click('#save');
+    await page.waitForSelector('#toast:has-text("已在總控表")');
+    assert.equal(table.length,3);
+    assert.equal(table[2][2],'京都旅行');
+    assert.equal(table[2][0],'規劃中');
+    await page.click('#settings');
+    const other='other'.repeat(6);
+    await page.fill('#sheet',sheet(other));
+    await page.selectOption('#importStatus','已完成');
+    await page.screenshot({path:path.join(root,'.test-output/register-new.png')});
+    allowWrite=false;
+    await page.click('#save');
+    await page.waitForSelector('#formError:has-text("編輯權限")');
+    assert(!locked);
+    assert.equal(table.length,3);
+    allowWrite=true;
+    await page.click('#save');
+    await page.waitForSelector('#name:has-text("公開旅行")');
+    assert.deepEqual(table[3],['已完成',sheet(other).split('?')[0],'公開旅行']);
+    assert.equal(flushes,3);
+    const second=await browser.newContext({serviceWorkers:'block'});
+    await second.route('**/*',serve);
+    const phone=await second.newPage();
+    phone.setDefaultTimeout(5000);
+    await phone.goto(home);await phone.click('#settings');
+    await phone.fill('#api',api);await phone.click('#save');
+    await phone.waitForSelector('h3:has-text("私人晚餐")');
+    await phone.selectOption('#trips',pub);
+    await phone.waitForSelector('#name:has-text("京都旅行")');
+    assert.equal(await phone.locator('#trips option').count(),4);
+    await second.close();
     await page.click('#settings');await page.locator('#fileHelp summary').click();
     const local={name:'2024舊旅行.ods',mimeType:mime,buffer:ods('長崎')};
     await page.setInputFiles('#ods',local);
     await page.click('#save');await page.waitForSelector('h3:has-text("長崎晚餐")');
     await page.reload();await page.waitForSelector('#name:has-text("2024舊旅行")');
-    assert.equal(await page.locator('#trips option').count(),4);
+    assert.equal(await page.locator('#trips option').count(),5);
     await page.click('#settings');
     await page.locator('[data-forget]').last().click();
     await page.waitForFunction(()=>!document.querySelector('#refresh').disabled);
-    assert.equal(await page.locator('#trips option').count(),3);
-    assert(!requests.some(u=>u.includes('action=trip')));
+    assert.equal(await page.locator('#trips option').count(),4);
+    assert.equal(table.length,4);
+    assert(requests.some(u=>u.includes('action=register')));
     assert.deepEqual(errors,[]);
-    console.log('PASS signed-out public ODS, multi-tab, re-sync, failure recovery, cross-origin confirmation, local file, reload and removal');
+    console.log('PASS public ODS, master writes, locks, private confirmation, duplicates, migration, write failure, second device and local-only files');
   } finally {await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

@@ -65,14 +65,20 @@
         <h2 id="settingsHeading">手動匯入與設定</h2>
         <button type="button" class="icon" data-close data-icon="close" aria-label="關閉設定"></button>
       </div>
+      <label for="api">Google Apps Script 網址 <small>每台裝置連接一次</small></label>
+      <input id="api" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
       <label for="sheet">手動匯入 Google Sheets</label>
       <input id="sheet" type="text" autocomplete="off" placeholder="貼上舊行程的試算表網址或 ID">
-      <p class="hint">公開行程貼上後即可匯入。私人行程可用 Google 帳號確認，或在此裝置讀取檔案。</p>
+      <p class="hint" id="syncHint"></p>
       <div id="importFields" hidden>
         <label for="importName">行程名稱 <small>選填</small></label>
-        <input id="importName" type="text" maxlength="120" placeholder="公開連結留空時使用首個行程名稱">
+        <input id="importName" type="text" maxlength="120" placeholder="留空時自動讀取試算表名稱">
+        <label for="importStatus" id="statusLabel">行程狀態 <small>已登錄的行程保留原設定</small></label>
+        <select id="importStatus">
+          <option>規劃中</option><option>進行中</option><option>已完成</option>
+        </select>
         <button class="secondary" id="googleConfirm" type="button">Google 帳號確認</button>
-        <p id="ownerHint" class="hint">需使用已更新的 GAS 與部署者帳號。只匯入這份行程。</p>
+        <p id="ownerHint" class="hint">私人試算表請用部署者帳號確認。加入後，知道 GAS 網址的人也能讀取此行程。</p>
       </div>
       <details id="fileHelp" class="file-help">
         <summary>用 ODS 檔匯入（免設定 GAS）</summary>
@@ -81,10 +87,11 @@
         <input type="file" id="ods" accept=".ods,application/vnd.oasis.opendocument.spreadsheet">
       </details>
       <div id="saved"></div>
-      <label for="api">Google Apps Script 網址 <small>連接總控表或私人確認頁</small></label>
-      <input id="api" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
-      <label for="key">私人連線金鑰 <small>選填，僅保留在本分頁</small></label>
-      <input type="password" id="key" autocomplete="off" placeholder="私人模式請輸入 TRIP_KEY">
+      <details class="file-help" id="advanced">
+        <summary>進階設定（選填）</summary>
+        <label for="key">私人連線金鑰 <small>僅保留在本分頁</small></label>
+        <input type="password" id="key" autocomplete="off" placeholder="未設定 TRIP_KEY 請留空">
+      </details>
       <label for="rate">日圓換算為新台幣 <small>手動匯率，留空只顯示日圓</small></label>
       <div class="rate-row"><span>¥ 1 ≈ NT$</span><input id="rate" type="number" step="any" min="0.000001" inputmode="decimal" placeholder="例如 0.21"></div>
       <label for="appearance">外觀</label>

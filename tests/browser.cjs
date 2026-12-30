@@ -43,9 +43,14 @@ async function test(){
     await ctx.route('https://script.google.com/**',async route=>{
       calls++;
       const req=route.request();
-      const id=new URL(req.url()).searchParams.get('id');
-      const secret=req.postData()&&JSON.parse(req.postData()).key;
+      const body=req.postData()?JSON.parse(req.postData()):{};
+      const id=new URL(req.url()).searchParams.get('id')||body.id;
+      const secret=body.key;
       const data=secret==='bad'?{ok:false,message:'金鑰錯誤'}:id?{ok:true,id,name:trips.find(t=>t.id===id)?.name||'匯入行程',days}:{ok:true,trips};
+      if(body.id) {
+        trips.push({id,name:data.name,status:body.status});
+        data.created=true;data.index={ok:true,trips};
+      }
       await new Promise(resolve=>setTimeout(resolve,100));
       await route.fulfill({json:data,headers:{'Access-Control-Allow-Origin':'*'}});
     });
@@ -104,6 +109,7 @@ async function test(){
     await page.click('#settings');
     await shot('settings');
     await page.fill('#api',api);
+    await page.click('#advanced summary');
     await page.fill('#key','bad');
     await page.click('#save');
     await page.waitForSelector('#formError');
