@@ -1,0 +1,36 @@
+{
+  "name": "旅日和 · 旅行手帳",
+  "short_name": "旅日和",
+  "lang": "zh-Hant",
+  "id": "./",
+  "scope": "./",
+  "start_url": "./",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "background_color": "#faf9f6",
+  "theme_color": "#faf9f6",
+  "description": "隨身查看每日行程、路線、預約與旅程花費。",
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

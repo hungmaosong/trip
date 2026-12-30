@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="旅日和">
+  <meta name="description" content="用 Google 試算表整理旅程，隨身查看每日行程、移動路線、預約與花費。">
+  <title>旅日和 · 旅行手帳</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/fuji.svg">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="preload" href="./assets/kyoto.webp" as="image">
+  <link rel="stylesheet" href="./vendor/leaflet.css">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./vendor/leaflet.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap toolbar">
+      <div class="brand"><img src="./assets/fuji.svg" width="44" height="38" alt="">旅日和</div>
+      <label class="switcher">
+        <span data-icon="case"></span><span id="switchText">切換行程</span><span data-icon="down"></span>
+        <select id="trips" aria-label="切換行程"></select>
+      </label>
+      <div id="status" role="status"></div>
+      <div class="tools">
+        <button class="icon" id="refresh" title="重新整理" aria-label="重新整理" data-icon="refresh"></button>
+        <button class="icon" id="theme" title="切換深色模式" aria-label="切換深色模式" data-icon="moon"></button>
+        <button class="icon" id="settings" title="手動匯入與設定" aria-label="手動匯入與設定" data-icon="settings"></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>請開啟 JavaScript 才能讀取旅程。</noscript>
+    <div id="notice" role="alert" hidden></div>
+    <section class="cover" id="cover" aria-label="旅程資訊" hidden>
+      <div class="cover-text">
+        <h1 id="name"></h1>
+        <div class="range" id="range"></div>
+      </div>
+    </section>
+    <div id="dateBar" hidden>
+      <button class="icon" id="prev" data-icon="left" aria-label="前一天"></button>
+      <div id="dates" role="group" aria-label="旅行日期"></div>
+      <button class="icon" id="next" data-icon="right" aria-label="後一天"></button>
+    </div>
+    <div id="warnings" hidden></div>
+    <section id="view" aria-label="行程內容"></section>
+  </main>
+  <nav class="bottom" aria-label="主要導覽">
+    <div class="nav-inner">
+      <button data-view="timeline" aria-current="page"><span data-icon="route"></span>行程</button>
+      <button data-view="map"><span data-icon="map"></span>地圖</button>
+      <button data-view="summary"><span data-icon="ticket"></span>預約與費用</button>
+    </div>
+  </nav>
+
+  <dialog id="config" aria-labelledby="settingsHeading">
+    <form id="options">
+      <div class="dialog-heading">
+        <h2 id="settingsHeading">手動匯入與設定</h2>
+        <button type="button" class="icon" data-close data-icon="close" aria-label="關閉設定"></button>
+      </div>
+      <label for="api">Google Apps Script 網址</label>
+      <input id="api" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <label for="key">私人連線金鑰 <small>選填，僅保留在本分頁</small></label>
+      <input type="password" id="key" autocomplete="off" placeholder="私人模式請輸入 TRIP_KEY">
+      <label for="sheet">手動匯入 Google Sheets <small>選填</small></label>
+      <input id="sheet" type="text" autocomplete="off" placeholder="貼上試算表連結或 ID">
+      <p class="hint">只填 GAS 網址即可載入總控表。匯入表外行程需啟用私人模式，且部署者須有讀取權限。</p>
+      <label for="rate">日圓換算為新台幣 <small>手動匯率，留空只顯示日圓</small></label>
+      <div class="rate-row"><span>¥ 1 ≈ NT$</span><input id="rate" type="number" step="any" min="0.000001" inputmode="decimal" placeholder="例如 0.21"></div>
+      <label for="appearance">外觀</label>
+      <select id="appearance">
+        <option value="system">跟隨系統</option><option value="light">淺色</option><option value="dark">深色</option>
+      </select>
+      <div id="saved"></div>
+      <p id="formError" role="alert" hidden></p>
+      <div class="form-actions">
+        <button type="button" class="secondary" id="demo">使用範例</button>
+        <button class="primary" id="save" type="submit">儲存設定</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="showCard" aria-labelledby="japaneseTitle">
+    <div class="show-inner">
+      <button class="icon" data-close data-icon="close" aria-label="關閉大字卡"></button>
+      <div id="japanese" lang="ja"></div>
+    </div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
