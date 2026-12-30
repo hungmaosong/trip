@@ -18,6 +18,7 @@ const idx=sheet('Index',[
   ['2026 關西自由行',sheetURL(listed),'規劃中'],['重複',listed,''],['','bad',''],['','','']
 ]);
 const day=sheet('1/14(三)',[
+  ['以前的旅行手帳'],
   ['行程','交通','費用','時間','日期','備註','座標','Google Maps 連結'],
   ['機場','IT210','¥2,400','0840','2026/1/14','','34,135','地圖'],
   ['午餐','步行','1,100','1130~1230','','預約','', ''],
@@ -31,7 +32,10 @@ const books={
   [hidden]:book('手動行程',[day])
 };
 const opened=[];
+let active='';
+const owner='account@example.test';
 const context=vm.createContext({
+  Session:{getActiveUser:()=>({getEmail:()=>active}),getEffectiveUser:()=>({getEmail:()=>owner})},
   PropertiesService:{getScriptProperties:()=>({getProperty:key=>props[key]||null})},
   ContentService:{MimeType:{JSON:'json'},createTextOutput:text=>({setMimeType:()=>JSON.parse(text)})},
   SpreadsheetApp:{openById(id){opened.push(id); if (!books[id]) throw Error('private: '+id);return books[id];}}
@@ -54,7 +58,16 @@ assert.equal(data.days[0].items[1].date,'2026/1/14');
 assert.equal(data.days[0].items[0].time,'0840');
 assert.equal(data.days[0].items[0].maps,'https://maps.app.goo.gl/abc');
 assert.equal(data.warnings.length,3);
+assert.equal(context.importConfirmedTrip(hidden).ok,false);
+active='another@example.test';
+assert.equal(context.importConfirmedTrip(hidden).ok,false);
+assert(!opened.includes(hidden));
+active=owner;
+assert.equal(context.importConfirmedTrip(master).ok,false);
+assert.equal(context.importConfirmedTrip(hidden).name,'手動行程');
+assert.equal(get('trip',hidden).code,'NOT_LISTED');
 props.TRIP_KEY='example-for-mocked-testing-only';
+assert.equal(context.importConfirmedTrip(hidden).ok,false);
 assert.equal(get('list').code,'LOCKED');
 assert.equal(post('trip',hidden,'wrong').code,'LOCKED');
 assert.equal(post('trip',hidden,props.TRIP_KEY).name,'手動行程');

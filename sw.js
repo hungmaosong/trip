@@ -3,9 +3,9 @@
 // 發佈新版靜態檔案時遞增版本號。作用域隔離可保留同一 GitHub 帳號的其他網站快取。
 const BASE = self.registration.scope;
 const PREFIX = 'tabi:' + BASE + ':';
-const CACHE = PREFIX + 'v1';
+const CACHE = PREFIX + 'v2';
 const FILES = [
-  './','./index.html','./style.css','./app.js','./manifest.json',
+  './','./index.html','./style.css','./app.js','./sheets.js','./manifest.json',
   './assets/kyoto.webp','./assets/fuji.svg','./assets/icon-192.png','./assets/icon-512.png',
   './vendor/leaflet.js','./vendor/leaflet.css',
   './vendor/images/marker-icon.png','./vendor/images/marker-icon-2x.png',

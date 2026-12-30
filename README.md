@@ -8,6 +8,7 @@ trip/
 ├── index.html              網站入口
 ├── style.css               手機、桌面與深淺色樣式
 ├── app.js                  行程、地圖、設定、離線資料與範例
+├── sheets.js               公開試算表、私人確認與 ODS 讀取
 ├── manifest.json           PWA 名稱、圖示及顯示模式
 ├── sw.js                   網站靜態檔案快取
 ├── assets/
@@ -23,20 +24,43 @@ trip/
 │   └── LICENSE
 ├── tests/                  選用的本機測試
 │   ├── core.cjs
+│   ├── import.cjs
 │   └── browser.cjs
 ├── .nojekyll
 ├── .gitignore
 └── README.md
 ```
 
+## 從網站匯入舊行程
+
+開啟 [旅日和](https://hungmaosong.github.io/trip/)，按右上角齒輪。三種方法都不會修改試算表、分享權限或總控表，也不用設定 `TRIP_KEY`。
+
+| 使用情境 | 操作 | 如何更新 |
+| --- | --- | --- |
+| 知道連結即可檢視，並允許下載 | 在「手動匯入 Google Sheets」貼網址，可填行程名稱，再按「匯入行程」 | 重新整理時從 Google 重讀，失敗保留舊資料 |
+| 限制存取，且部署 GAS 的帳號能開啟這份試算表 | 先完成下方的一次性更新。貼上網址，按「Google 帳號確認」，在新視窗核對文件 ID，再按「確認匯入這份行程」 | 平時顯示本機副本。重新整理會開啟設定，可再次按 Google 帳號確認 |
+| 尚未設定 GAS、無法確認帳號、使用其他 Google 帳號或手機擋住彈窗 | 貼上連結，展開「用 ODS 檔匯入」，按「從 Google 下載這份行程」，再選取下載的 .ods 檔並按「匯入檔案」 | 選取更新後的檔案。檔案只在目前瀏覽器解壓與讀取 |
+
+匯入後可用「切換行程」選取。每份匯入記錄儲存在該裝置的瀏覽器，跨裝置請再匯入。設定中點選已匯入的項目可更新，按「移除匯入」只清除該裝置上的副本。公開連結若未填名稱，預設採用第一個行程名稱。
+
+ODS 可從試算表的「檔案 → 下載 → OpenDocument (.ods)」取得。匯入會尋找各分頁前 30 列中的「行程」欄，支援標題列前的說明文字。若檔案擁有者禁止下載，請使用有權限的帳號或向擁有者確認。瀏覽器匯入上限為壓縮檔 12 MiB、內容 XML 24 MiB、總行程 10,000 筆，欄名需位於前 128 欄。
+
+### 已部署過 GAS 的一次性更新
+
+1. 若只使用公開連結或 ODS 檔可跳過。若要使用「Google 帳號確認」，請把目前的 [Code.gs](https://github.com/hungmaosong/trip/blob/main/Code.gs) 複製到原 Apps Script 專案並儲存。保留原本的 `MASTER_SHEET_ID`，不用新增私人金鑰。
+2. 按「部署 → 管理部署作業」，選取原網頁應用程式，按鉛筆圖示，版本選「新版本」，再按「部署」。如 Google 要求重新授權，請確認專案和權限後以部署帳號完成。沿用原本的 `/exec` 網址。
+3. 網站的「Google Apps Script 網址」填入這個 `/exec` 網址。網頁只會接收確認當下指定的試算表內容。程式在伺服器上比對登入帳號與執行帳號，無法驗證就拒絕，不將帳號信箱交給網站。這是應用程式的逐次確認，GAS 本身仍使用部署者授予的試算表權限。
+
+確認視窗固定回傳到 `https://hungmaosong.github.io`，不接受網址參數指定其他接收網站。如果自行搬到其他網域，請一起修改 `Code.gs` 和 `app.js` 中的網站來源限制。Google 對登入身分的可用性有限制，詳細說明見 [Apps Script Session](https://developers.google.com/apps-script/reference/base/session)。
+
 ## 部署 Google Apps Script
 
 1. 建立一份只有一個分頁的總控表。複製下方第一段到 A1，將第二欄換成你的行程試算表網址或 ID。請勿將範例的佔位文字原樣當作網址。
 2. 在每份行程試算表，依旅行順序建立日期分頁，例如 `1/14(三)`、`1/15(四)`。把第二段複製到各分頁的 A1，依需要填寫內容。部署 GAS 的帳號必須能讀取總控表和各份行程表。
 3. 開啟 [Apps Script](https://script.google.com/)，建立新專案，把 `Code.gs` 全文貼入，存檔。在左側「專案設定 → 指令碼屬性」新增 `MASTER_SHEET_ID`，值是總控表的完整網址或 ID。
-4. **個人使用建議在部署前設定私人模式**。再新增一個指令碼屬性 `TRIP_KEY`，填入由密碼管理工具產生、至少 24 個字元的隨機值。將它保存在自己裝置的密碼管理工具。只有你自己的部署才應收到金鑰。
+4. 使用「Google 帳號確認」時請勿設定 `TRIP_KEY`。若要鎖定整個總控表 API，可另選下方的金鑰模式。
 5. 按「部署 → 新增部署作業 → 網頁應用程式」。執行身分選「我」，誰可以存取選「任何人」，完成 Google 授權並複製結尾為 `/exec` 的網址。此方式讓 GitHub Pages 的網頁可以直接呼叫 API。如果學校或公司帳號不提供匿名存取，需要使用符合管理員規範、支援此部署方式的帳號。部署步驟可查閱 [Google 網頁應用程式文件](https://developers.google.com/apps-script/guides/web)。
-6. 網站右上角開啟「設定」，貼上 `/exec` 網址與你設定的金鑰，按「儲存設定」。只填 GAS 連線資料會載入總控表。另填「手動匯入 Google Sheets」可直接打開指定旅程。日後只要在總控表新增資料列，再按網頁右上角的重新整理即可。
+6. 網站右上角開啟「設定」，貼上 `/exec` 網址，金鑰留空，按「儲存設定」。只填 GAS 連線資料會載入總控表。日後在總控表新增資料列，再按網站右上角重新整理即可。
 
 ### 可直接貼到 A1 的總控表範例
 
@@ -61,7 +85,7 @@ trip/
 | 模式 | 讀取總控表與已登錄旅程 | 匯入總控表外的試算表 |
 | --- | --- | --- |
 | 設有 `TRIP_KEY` | 以金鑰驗證的 POST | 可匯入部署者有權讀取且包含「行程」欄的試算表 |
-| 未設 `TRIP_KEY` | 公開 GET | 拒絕，須先在總控表登錄 |
+| 未設 `TRIP_KEY` | 公開 GET | 可用公開連結、Google 帳號確認或 ODS。公開的 `action=trip` 仍會拒絕表外 ID |
 
 **未設金鑰時，任何知道部署網址的人均可取得總控表內的旅程、備註與座標，即使原試算表沒有公開分享。** 私人模式的金鑰具備手動匯入權限，不要分享給別人。請勿把金鑰、實際 ID、預約代碼或個人資料寫進公開的 GitHub 儲存庫。
 
@@ -71,7 +95,7 @@ trip/
 
 ## 部署 GitHub Pages
 
-1. 可直接解壓 `github-pages.zip` 到儲存庫根目錄並上傳內容。若使用完整專案，網站僅需要 `index.html`、`style.css`、`app.js`、`manifest.json`、`sw.js`、`assets/`、`vendor/` 和 `.nojekyll`。不需 npm、打包或編譯。
+1. 可直接解壓 `github-pages.zip` 到儲存庫根目錄並上傳內容。若使用完整專案，網站僅需要 `index.html`、`style.css`、`app.js`、`sheets.js`、`manifest.json`、`sw.js`、`assets/`、`vendor/` 和 `.nojekyll`。不需 npm、打包或編譯。
 2. 儲存庫的「Settings → Pages → Build and deployment」選「Deploy from a branch」，選擇網站所在分支與 `/(root)`，再按 Save。配置以 [GitHub Pages 發佈來源說明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) 為準。
 3. 用手機打開 Pages 提供的 HTTPS 網址。Android 可從瀏覽器選單安裝，iPhone 可從 Safari 分享選單加入主畫面。用主畫面圖示開啟後，再完成連線與快取確認。顯示模式會依裝置支援程度調整。
 4. 網站若已發佈，修改前端檔案時請一起遞增 `sw.js` 的 `CACHE` 版本，例如 `v1` 改成 `v2`。若新增必要檔案，請同步更新 `FILES`。試算表內容更新只需重新整理行程。
@@ -90,5 +114,7 @@ trip/
 - 依 [OpenStreetMap 圖磚政策](https://operations.osmfoundation.org/policies/tiles/)，網站不預下載底圖。離線仍可查看行程、時間、預約卡、費用、座標標記和虛線。底圖與外部導航需要網路。
 
 ## 本機測試
+
+使用 Node.js 22 以上版本與 Playwright，可執行 `node tests/import.cjs`，以模擬試算表及跨來源確認頁，驗證連結與本機檔案匯入、快取和移除功能。
 
 一般使用不需要開發工具。若有 Node.js，可在專案根目錄執行 `node tests/core.cjs`，以模擬試算表測試後端與解析函式。安裝 Playwright 與 Chrome 或 Chromium 後，執行 `node tests/browser.cjs` 可測試手機和桌面寬度、API 錯誤、預約、地圖、切換旅程與飛航模式。測試使用本機 HTTP 及模擬 GAS，預設不連接地圖服務。要連線檢查範例底圖時可設定環境變數 `LIVE_MAP=1`。

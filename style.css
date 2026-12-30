@@ -183,6 +183,14 @@ form input,form select {display:block; padding:10px 12px; width:100%; border-rad
 .secondary {background:var(--soft); color:var(--ink)}
 #saved .row {justify-content:space-between; font-size:13px}
 #saved button {flex:none; color:var(--red); padding:6px}
+#saved .row {padding:6px 0}
+#saved .row button:first-child {flex:1; color:var(--ink); justify-content:flex-start; text-align:left}
+#importFields .secondary {width:100%; margin-top:12px}
+.file-help {font-size:13px; margin-top:12px; padding:10px 12px; background:var(--soft); border-radius:10px}
+.file-help summary {font-weight:600}
+.file-help a {color:var(--red); text-decoration:underline; font-weight:600}
+#ods {font-size:13px}
+#config .form-actions {position:sticky; bottom:0; background:var(--paper); padding-block:10px; border-top:1px solid var(--line); margin-bottom:-10px}
 #showCard {width:100%; height:100dvh; max-height:none; border-radius:0; margin:0; background:#fffdf8; color:#17334c}
 .show-inner {min-height:100%; display:flex; text-align:center; align-items:center; justify-content:center; padding:calc(70px + env(safe-area-inset-top)) 6vw calc(50px + var(--safe))}
 .show-inner .icon {position:fixed; right:18px; top:calc(16px + env(safe-area-inset-top)); background:#eeeae3; width:46px; height:46px; border-radius:50%}
