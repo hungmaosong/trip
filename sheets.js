@@ -1,11 +1,10 @@
 'use strict';
 
-// 只向 Google 要求指定文件。公開連結不夾帶 Cookie，私人檔不透過公開 API 代理。
+// 解析 ODS，並透過部署者的確認視窗將行程加入總控表。
 const SheetImport = (() => {
   const MAX_FILE = 12 * 1024 * 1024;
   const MAX_XML = 24 * 1024 * 1024;
-  const exportURL = id => 'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(id)+'/export?format=ods';
-  const oversize = () => Error('試算表過大，請改用總控表載入。');
+  const oversize = () => Error('試算表過大，請改貼 Google Sheets 網址。');
   const invalid = () => Error('無法讀取這份檔案，請選擇從 Google 試算表下載的 .ods 檔。');
 
   async function limited(stream,limit) {
@@ -128,49 +127,46 @@ const SheetImport = (() => {
     catch(e) {if(e instanceof TypeError || e instanceof RangeError) throw invalid();throw e;}
     return parse(xml,id,name||file.name?.replace(/\.ods$/i,''));
   }
-  async function fromLink(id,name) {
-    if(!navigator.onLine) throw Error('目前離線，請選取已下載的 ODS 檔，或連線後再貼網址。');
-    const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),18000);
-    let file;
-    try {
-      const response=await fetch(exportURL(id),{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
-      if(!response.ok || !response.body || /text\/html/i.test(response.headers.get('Content-Type')||'')) throw Error();
-      file=await limited(response.body,MAX_FILE);
-    } catch(e) {
-      if(e.message===oversize().message) throw e;
-      throw Error(controller.signal.aborted?'Google 回應逾時，請稍後重試。':'無法公開讀取。若這是私人行程，請點「Google 帳號確認」或下載 ODS 後選取檔案。');
-    } finally {clearTimeout(timer);}
-    return fromFile(file,id,name);
-  }
-
-  // 只有使用者點擊按鈕才開啟 Google 的確認頁。僅接收該視窗本次要求的試算表。
-  function confirmGoogle(url,id,signal,options) {
+  // 僅回覆這次開啟的 Google 確認頁。ODS 只傳解析出的行程欄位。
+  function confirmGoogle(url,id,signal,options,getData=null) {
     const u=new URL(url), nonce=crypto.randomUUID();
-    u.search=new URLSearchParams({action:'confirm',id,nonce,register:'1',name:options.name,status:options.status});
+    u.search=new URLSearchParams({action:'confirm',id,nonce,register:'1',file:getData?'1':'0',name:options.name,status:options.status});
     const popup=window.open(u.href,'_blank','popup,width=520,height=640');
-    if(!popup) throw Error('瀏覽器擋住了確認視窗，請允許彈出式視窗或改用 ODS 匯入。');
+    if(!popup) throw Error('請允許旅日和開啟彈出式視窗，再試一次。');
     return new Promise((resolve,reject)=>{
+      let done=false, sent=false;
       function finish(error,result) {
+        if(done) return;
+        done=true;
         clearTimeout(timer);clearInterval(checkClosed);
         window.removeEventListener('message',receive);
         signal.removeEventListener('abort',cancel);
         try {popup.close();} catch {}
         if(error) reject(Error(error));else resolve(result);
       }
-      const cancel=()=>finish('已取消確認，原有行程已保留。');
-      const timer=setTimeout(()=>finish('Google 確認逾時。請確認已更新 Code.gs，或改用 ODS 匯入。'),120000);
+      const cancel=()=>finish('已關閉確認視窗。若已送出，請重新整理總控表確認結果。');
+      const timer=setTimeout(()=>finish('Google 確認逾時，請先重新整理總控表，確認是否已寫入。'),180000);
       const checkClosed=setInterval(()=>{if(popup.closed) cancel();},650);
-      function receive(e) {
+      async function receive(e) {
         if(!/^https:\/\/(?:script\.google\.com|(?:[a-z0-9-]+\.)*googleusercontent\.com)$/.test(e.origin)) return;
         try {if(e.source?.top!==popup) return;} catch {return;}
         const msg=e.data;
-        if(msg?.kind!=='tabi-import'||msg.nonce!==nonce||msg.trip?.id!==id) return;
+        if(msg?.nonce!==nonce) return;
+        if(msg.kind==='tabi-file-request'&&getData&&!sent) {
+          sent=true;
+          try {
+            const data=await getData();
+            if(!done) e.source.postMessage({kind:'tabi-file-data',nonce,data},e.origin);
+          } catch(err) {finish(err.message);}
+          return;
+        }
+        if(msg.kind!=='tabi-import'||!msg.trip?.ok||!msg.trip.id) return;
+        if(getData?!sent:msg.trip.id!==id) return;
         finish('',msg.trip);
       }
       signal.addEventListener('abort',cancel,{once:true});
       window.addEventListener('message',receive);
     });
   }
-  return {fromLink,fromFile,confirmGoogle,exportURL};
+  return {fromFile,confirmGoogle};
 })();

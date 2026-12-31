@@ -17,35 +17,44 @@ function ownerImportAllowed_() {
 }
 
 function confirmation_(p) {
-  var id = sheetId_(p.id);
-  var register = p.register === '1';
-  var opts = register ? {name: String(p.name || '').slice(0, 120), status: tripStatus_(p.status)} : null;
-  if (!id || !/^[a-f0-9-]{36}$/i.test(p.nonce || '')) {
-    return HtmlService.createHtmlOutput('請從旅日和的設定頁重新開啟。');
+  var file = p.file === '1';
+  var id = file ? '' : sheetId_(p.id);
+  var opts = {name: String(p.name || '').slice(0, 120), status: tripStatus_(p.status)};
+  if ((!file && !id) || p.register !== '1' || !/^[a-f0-9-]{36}$/i.test(p.nonce || '')) {
+    return HtmlService.createHtmlOutput('請從新版旅日和的設定頁重新開啟。');
   }
   var html = '<!doctype html><html lang="zh-Hant"><head><style>' +
     'body{background:#faf9f6;color:#1c3147;font:16px/1.65 system-ui;padding:7%;overflow-wrap:anywhere}' +
     'button,a{display:inline-block;border:0;border-radius:12px;padding:12px 16px;color:white;background:#c64233;font:inherit;text-decoration:none}' +
-    'button:disabled{opacity:.55}small{display:block;color:#506273;margin-bottom:20px}</style></head><body><h2>旅日和 · 私人行程</h2>';
+    'button:disabled{opacity:.55}small{display:block;color:#506273;margin-bottom:20px}</style></head><body><h2>旅日和 · 加入總控表</h2>';
   if (!ownerImportAllowed_()) {
     var back = ScriptApp.getService().getUrl() + '?action=confirm&id=' + id + '&nonce=' + p.nonce +
-      (register ? '&register=1&name=' + encodeURIComponent(opts.name) + '&status=' + encodeURIComponent(opts.status) : '');
-    html += '<p>請使用部署這份 Apps Script 的帳號登入。如果仍無法確認帳號，請回到網站使用 ODS 匯入。</p>' +
+      '&register=1&file=' + (file ? '1' : '0') + '&name=' + encodeURIComponent(opts.name) + '&status=' + encodeURIComponent(opts.status);
+    html += '<p>請選擇部署這份 Apps Script 的帳號。若無法確認身分，請改貼可公開讀取的 Google 試算表連結。</p>' +
       '<a target="_top" href="https://accounts.google.com/AccountChooser?continue=' + encodeURIComponent(back) + '">選擇 Google 帳號</a>';
   } else {
-    html += (register
-      ? '<p>將這份試算表的名稱、網址和狀態加入旅遊總控表，供其他裝置讀取。知道 GAS 網址的人也能讀取行程和備註。原試算表不會變更。</p>'
-      : '<p>這份行程只會儲存在此裝置。</p>') +
-      '<small>文件 ID　' + id + '</small><button id="confirm">' + (register ? '確認加入總控表' : '確認匯入這份行程') + '</button><p id="info" role="status"></p>' +
+    html += (file
+      ? '<p>將所選檔案的行程欄位存為新的 Google 試算表，並登錄到旅遊總控表。</p>'
+      : '<p>將這份試算表的名稱、網址和狀態加入旅遊總控表。原試算表不會變更。</p><small>文件 ID　' + id + '</small>') +
+      '<p>所有開啟網站的人都能查看行程和備註。</p><button id="confirm">' +
+      (file ? '建立試算表並加入總控表' : '確認加入總控表') + '</button><p id="info" role="status"></p>' +
       '<script>var btn=document.getElementById("confirm"),info=document.getElementById("info");' +
+      'var site="https://hungmaosong.github.io",nonce="' + p.nonce + '";' +
       'btn.onclick=function(){if(btn.disabled)return;var receiver=window.top.opener;' +
-      'if(!receiver){info.textContent="找不到原視窗，請回到旅日和使用 ODS 匯入。";return;}' +
-      'btn.disabled=true;info.textContent="正在讀取…";google.script.run.withSuccessHandler(function(data){' +
-      'if(!data.ok){info.textContent=data.message;btn.disabled=false;return;}' +
-      'receiver.postMessage({kind:"tabi-import",nonce:"' + p.nonce + '",trip:data},"https://hungmaosong.github.io");' +
-      'info.textContent="請回到旅日和查看。若未收到資料，可改用 ODS 匯入。";' +
-      '}).withFailureHandler(function(){btn.disabled=false;info.textContent="讀取失敗，請確認登入帳號與讀取權限。";})' +
-      '.importConfirmedTrip("' + id + '",' + JSON.stringify(opts).replace(/</g, '\\u003c') + ');};</script>';
+      'if(!receiver){info.textContent="找不到原視窗，請回到旅日和再試一次。";return;}' +
+      'btn.disabled=true;info.textContent="正在加入總控表…";' +
+      'var run=google.script.run.withSuccessHandler(function(data){' +
+      'if(!data.ok){info.textContent=data.message;return;}' +
+      'receiver.postMessage({kind:"tabi-import",nonce:nonce,trip:data},site);' +
+      'info.textContent="已完成，請回到旅日和查看。";' +
+      '}).withFailureHandler(function(){info.textContent="未能確認結果，請回到旅日和重新整理。";});' +
+      (file
+        ? 'window.addEventListener("message",function receive(e){' +
+          'if(e.origin!==site||e.source!==receiver||!e.data||e.data.kind!=="tabi-file-data"||e.data.nonce!==nonce)return;' +
+          'window.removeEventListener("message",receive);run.importConfirmedFile(e.data.data);});' +
+          'receiver.postMessage({kind:"tabi-file-request",nonce:nonce},site);'
+        : 'run.importConfirmedTrip("' + id + '",' + JSON.stringify(opts).replace(/</g, '\\u003c') + ');') +
+      '};</script>';
   }
   return HtmlService.createHtmlOutput(html + '</body></html>')
     .setTitle('確認匯入行程').addMetaTag('viewport','width=device-width, initial-scale=1');
@@ -55,14 +64,63 @@ function confirmation_(p) {
 function importConfirmedTrip(input, opts) {
   var id = sheetId_(input);
   var master = sheetId_(PropertiesService.getScriptProperties().getProperty('MASTER_SHEET_ID'));
-  if (!ownerImportAllowed_() || !id || id === master) {
-    return {ok:false, message:'無法確認身分或行程網址，請使用 ODS 匯入。'};
+  if (!ownerImportAllowed_() || !id || id === master || !opts) {
+    return {ok:false, message:'無法確認身分或行程網址，請從新版網站重新匯入。'};
   }
   try {
-    if (opts) return registerTrip_(master, id, opts, true);
-    return readTrip_(id, null);
+    return registerTrip_(master, id, opts, true);
   } catch (err) {
     return {ok:false, message:err.userMessage || '無法讀取，請確認檔案權限。'};
+  }
+}
+
+function plainText_(value) {
+  var text = String(value == null ? '' : value).trim();
+  return /^[=+\-@']/.test(text) ? "'" + text : text;
+}
+
+// 只有部署者能建立檔案。ODS 只轉存行程欄位，不執行原檔公式或巨集。
+function importConfirmedFile(input) {
+  if (!ownerImportAllowed_()) return {ok:false, message:'請使用部署者帳號。'};
+  var master = sheetId_(PropertiesService.getScriptProperties().getProperty('MASTER_SHEET_ID'));
+  var book;
+  try {
+    if (!master) stop_('請先設定 MASTER_SHEET_ID。');
+    readIndex_(master);
+    if (!input || !Array.isArray(input.days) || !input.days.length || input.days.length > 100) {
+      stop_('請選擇含 1 到 100 個行程分頁的檔案。');
+    }
+    var name = String(input.name || '').trim().slice(0,120) || '未命名旅程';
+    var columns = ['date','time','name','transport','cost','note','coords','maps'];
+    var count = 0, titles = new Set();
+    var tabs = input.days.map(function(day, i) {
+      if (!day || !Array.isArray(day.items) || (count += day.items.length) > 10000) {
+        stop_('行程格式無效或超出 10,000 筆，請改貼試算表網址。');
+      }
+      var title = String(day.title || '').trim() || 'Day ' + (i+1);
+      if (title.length > 100 || titles.has(title.toLowerCase())) stop_('日期分頁名稱太長或重複。');
+      titles.add(title.toLowerCase());
+      var rows = [['日期','時間','行程','交通','費用','備註','座標','Google Maps 連結']];
+      day.items.forEach(function(item) {
+        if (!item || !String(item.name || '').trim()) stop_('請確認每筆行程都有名稱。');
+        rows.push(columns.map(function(k) { return plainText_(item[k]); }));
+      });
+      return {title:title, rows:rows};
+    });
+    if (!count) stop_('找不到行程內容。');
+    book = SpreadsheetApp.create(name);
+    tabs.forEach(function(tab, i) {
+      var sheet = i ? book.insertSheet(tab.title) : book.getSheets()[0].setName(tab.title);
+      var extra = tab.rows.length - sheet.getMaxRows();
+      if (extra > 0) sheet.insertRowsAfter(sheet.getMaxRows(), extra);
+      sheet.getRange(1,1,tab.rows.length,columns.length).setNumberFormat('@').setValues(tab.rows);
+    });
+    SpreadsheetApp.flush();
+    return registerTrip_(master, book.getId(), {name:name, status:input.status}, true);
+  } catch (err) {
+    var message = err.userMessage || '無法建立行程，請檢查 Google 試算表權限及檔案內容。';
+    if (book) message += ' 已建立試算表，請到雲端硬碟核對內容後改貼該表網址，以免重複建立。';
+    return {ok:false, message:message};
   }
 }
 
@@ -122,7 +180,7 @@ function serve_(p, key, body) {
     var entry = index.trips.find(function (trip) { return trip.id === id; });
     // 以擁有者身分執行的公開部署不可任意 openById。
     if (!entry && !secret) {
-      return failure_('NOT_LISTED', '此行程未列入總控表。可改從網站「手動匯入 Google Sheets」開啟。');
+      return failure_('NOT_LISTED', '此行程未列入總控表。請重新整理或到設定匯入。');
     }
     return json_(readTrip_(id, entry));
   } catch (err) {
@@ -185,7 +243,7 @@ function readIndex_(id, sheet) {
     seen.add(tripId);
     trips.push({id: tripId, name: name, status: t.get(row, '狀態')});
   });
-  return {ok: true, trips: trips, warnings: warnings};
+  return {ok: true, trips: trips, warnings: warnings, fileUpload: true};
 }
 
 function tripStatus_(value) {
@@ -230,7 +288,7 @@ function registerTrip_(master, id, opts, authorized) {
       }
       var row = Array(sheet.getLastColumn()).fill('');
       // 儲存文字，避免把外部文件名稱當成試算表公式。
-      row[t.column('行程名稱')] = /^[=+\-@']/.test(name) ? "'" + name : name;
+      row[t.column('行程名稱')] = plainText_(name);
       row[t.column('試算表ID或網址')] = 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
       row[t.column('狀態')] = status;
       try {

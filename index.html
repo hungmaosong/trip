@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#faf9f6">
+  <meta name="trip-api" content="https://script.google.com/macros/s/AKfycbxvf7NjHw61DtYB7oJC_LbYQwDA1yIkI-jSZwA8DNpjbpd1OyyeBh0oRQQNbeSESPh3/exec">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="旅日和">
   <meta name="description" content="用 Google 試算表整理旅程，隨身查看每日行程、移動路線、預約與花費。">
@@ -65,11 +66,10 @@
         <h2 id="settingsHeading">手動匯入與設定</h2>
         <button type="button" class="icon" data-close data-icon="close" aria-label="關閉設定"></button>
       </div>
-      <label for="api">Google Apps Script 網址 <small>每台裝置連接一次</small></label>
-      <input id="api" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
-      <label for="sheet">手動匯入 Google Sheets</label>
-      <input id="sheet" type="text" autocomplete="off" placeholder="貼上舊行程的試算表網址或 ID">
-      <p class="hint" id="syncHint"></p>
+      <div class="master-state"><span data-icon="refresh"></span><span id="masterState">正在連接旅遊總控表</span></div>
+      <label for="sheet">新增 Google Sheets 行程</label>
+      <input id="sheet" type="text" autocomplete="off" placeholder="貼上行程試算表網址或 ID">
+      <p class="hint">匯入後，所有開啟網站的人都能查看這份行程與備註。</p>
       <div id="importFields" hidden>
         <label for="importName">行程名稱 <small>選填</small></label>
         <input id="importName" type="text" maxlength="120" placeholder="留空時自動讀取試算表名稱">
@@ -78,16 +78,16 @@
           <option>規劃中</option><option>進行中</option><option>已完成</option>
         </select>
         <button class="secondary" id="googleConfirm" type="button">Google 帳號確認</button>
-        <p id="ownerHint" class="hint">私人試算表請用部署者帳號確認。加入後，知道 GAS 網址的人也能讀取此行程。</p>
+        <p id="ownerHint" class="hint">私人試算表請用部署者帳號確認。</p>
       </div>
       <details id="fileHelp" class="file-help">
-        <summary>用 ODS 檔匯入（免設定 GAS）</summary>
-        <p class="hint"><a id="downloadSheet" target="_blank" rel="noopener noreferrer" hidden>從 Google 下載這份行程</a> 也可以在試算表選「檔案 → 下載 → OpenDocument (.ods)」。檔案只在此裝置解析。</p>
+        <summary>上傳 ODS 到總控表</summary>
+        <p class="hint" id="fileHint"></p>
         <label for="ods">選擇 ODS 檔案</label>
         <input type="file" id="ods" accept=".ods,application/vnd.oasis.opendocument.spreadsheet">
       </details>
       <div id="saved"></div>
-      <details class="file-help" id="advanced">
+      <details class="file-help" id="advanced" hidden>
         <summary>進階設定（選填）</summary>
         <label for="key">私人連線金鑰 <small>僅保留在本分頁</small></label>
         <input type="password" id="key" autocomplete="off" placeholder="未設定 TRIP_KEY 請留空">
@@ -100,7 +100,7 @@
       </select>
       <p id="formError" role="alert" hidden></p>
       <div class="form-actions">
-        <button type="button" class="secondary" id="demo">使用範例</button>
+        <button type="button" class="secondary" data-close id="cancel">取消</button>
         <button type="button" class="secondary" id="cancelConfirm" hidden>取消確認</button>
         <button class="primary" id="save" type="submit">儲存設定</button>
       </div>

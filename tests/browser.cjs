@@ -5,6 +5,8 @@ const fs=require('node:fs');
 const path=require('node:path');
 const http=require('node:http');
 const root=path.resolve(__dirname,'..');
+const api='https://script.google.com/macros/s/testDeployment/exec';
+const [kansai,tohoku]=require('./fixtures.cjs');
 const output=path.join(root,'.test-output');
 fs.mkdirSync(output,{recursive:true});
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml'};
@@ -16,6 +18,7 @@ const server=http.createServer((req,res)=>{
     res.writeHead(404).end();return;
   }
   res.writeHead(200,{'Content-Type':type});
+  if(type.startsWith('text/html')) return res.end(fs.readFileSync(file,'utf8').replace(/name="trip-api" content="[^"]*"/,'name="trip-api" content="'+api+'"'));
   fs.createReadStream(file).pipe(res);
 });
 async function test(){
@@ -31,10 +34,9 @@ async function test(){
     const errors=[];
     page.on('pageerror',err=>{errors.push(err.message);console.error(err);});
     const shot=name=>page.screenshot({path:path.join(output,name+'.png')});
-    const api='https://script.google.com/macros/s/testDeployment/exec';
     const a='a'.repeat(30),b='b'.repeat(30),c='c'.repeat(30);
-    const trips=[{id:a,name:'測試 A',status:'進行中'},{id:b,name:'測試 B'}];
-    let calls=0;
+    const trips=[tohoku,kansai,{id:a,name:'測試 A',status:'已完成'},{id:b,name:'測試 B'}];
+    let calls=0,fail=false;
     const days=[{title:'1/14(三)',items:[
       {time:'0840',name:'<img src=x onerror=alert(1)> 機場',cost:'¥2,400',coords:'33,135',note:'機票'},
       {time:'0845~0915',name:'CHECK IN',cost:'1500',note:'【預約1730】<script>bad</script>',coords:'33.1,135.1'},
@@ -45,8 +47,10 @@ async function test(){
       const req=route.request();
       const body=req.postData()?JSON.parse(req.postData()):{};
       const id=new URL(req.url()).searchParams.get('id')||body.id;
-      const secret=body.key;
-      const data=secret==='bad'?{ok:false,message:'金鑰錯誤'}:id?{ok:true,id,name:trips.find(t=>t.id===id)?.name||'匯入行程',days}:{ok:true,trips};
+      assert(req.url().startsWith(api));
+      const match=trips.find(t=>t.id===id);
+      const data=fail?{ok:false,message:'無法讀取'}:id?{ok:true,id,name:match?.name||'匯入行程',days:match?.days||days}:
+        {ok:true,trips:trips.map(({id,name,status})=>({id,name,status}))};
       if(body.id) {
         trips.push({id,name:data.name,status:body.status});
         data.created=true;data.index={ok:true,trips};
@@ -57,6 +61,8 @@ async function test(){
     if(!process.env.LIVE_MAP) await ctx.route('https://tile.openstreetmap.org/**',route=>route.abort());
     await page.goto(url);
     await page.waitForSelector('.stop');
+    assert.equal(calls,2);
+    assert.equal(await page.inputValue('#trips'),kansai.id);
     await page.evaluate(()=>navigator.serviceWorker.ready);
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     const install=await page.evaluate(async()=>{
@@ -97,10 +103,12 @@ async function test(){
     await page.waitForSelector('#showCard[open]');
     await shot('show');
     await page.click('#showCard [data-close]');
-    await page.selectOption('#trips','demo-tohoku');
+    await page.selectOption('#trips',tohoku.id);
+    await page.waitForSelector('#name:has-text("東北")');
     assert.match(await page.innerText('.danger'),/重疊 10/);
     await page.clock.setSystemTime(new Date('2026-04-03T12:00:00'));
-    await page.selectOption('#trips','demo-kansai');
+    await page.selectOption('#trips',kansai.id);
+    await page.waitForFunction(()=>!document.querySelector('#refresh').disabled);
     assert.match(await page.innerText('#dates [aria-pressed=true]'),/4\/3/);
     await page.click('.total');
     await page.fill('#rate','0.2');
@@ -108,19 +116,19 @@ async function test(){
     assert.match(await page.innerText('.total'),/NT\$588/);
     await page.click('#settings');
     await shot('settings');
-    await page.fill('#api',api);
-    await page.click('#advanced summary');
-    await page.fill('#key','bad');
-    await page.click('#save');
-    await page.waitForSelector('#formError');
-    await page.fill('#key','correct');
-    await page.click('#save');
-    assert(await page.isDisabled('#save'));
-    await page.waitForSelector('#config',{state:'hidden'});
-    assert.equal(calls,3);
+    assert.equal(await page.locator('#api,#demo').count(),0);
+    assert(await page.isDisabled('#ods')); // already deployed GAS without file support
+    await page.click('#cancel');
+    await page.selectOption('#trips',a);
+    await page.waitForSelector('#name:has-text("測試 A")');
+    const before=calls;
     await page.evaluate(()=>{document.querySelector('#refresh').click();document.querySelector('#refresh').click();});
     await page.waitForFunction(()=>!document.querySelector('#refresh').disabled);
-    assert.equal(calls,5);
+    assert.equal(calls,before+2);
+    fail=true;
+    await page.click('#refresh');
+    await page.waitForSelector('#notice:has-text("最近一次同步")');
+    fail=false;
     assert.match(await page.innerText('.total'),/3,900/);
     assert.equal(await page.locator('.danger').count(),2);
     assert.equal(await page.locator('h3 img,.card script').count(),0);
@@ -132,7 +140,7 @@ async function test(){
     await page.waitForSelector('.empty');
     await ctx.setOffline(true);
     await page.selectOption('#trips',b);
-    assert.match(await page.innerText('#notice'),/還沒有離線快取/);
+    assert.match(await page.innerText('#notice'),/還沒有快取/);
     await ctx.setOffline(false);
     await page.waitForTimeout(350);
     await page.selectOption('#trips',b);
@@ -143,6 +151,8 @@ async function test(){
     await page.waitForSelector('#name:has-text("匯入行程")');
     await ctx.setOffline(true);
     await page.reload();
+    await page.waitForSelector('#name:has-text("關西")');
+    await page.selectOption('#trips',c);
     await page.waitForSelector('#name:has-text("匯入行程")');
     assert.match(await page.innerText('#status'),/離線模式.*最後更新/);
     await page.selectOption('#trips',a);
@@ -154,7 +164,7 @@ async function test(){
     await ctx.setOffline(false);
     await page.waitForFunction(()=>!document.querySelector('#refresh').disabled);
     assert.deepEqual(errors,[]);
-    console.log('PASS layouts, timeline, map, bookings, private API, cache, offline, XSS escaping');
+    console.log('PASS shared startup, layouts, timeline, map, bookings, cache, offline, XSS escaping');
   } finally {await browser.close();}
 }
 test().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());
